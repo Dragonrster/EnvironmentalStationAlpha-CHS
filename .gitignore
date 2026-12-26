@@ -1,0 +1,15 @@
+# Build intermediates
+src/*.obj
+src/*.lib
+src/*.exp
+src/*.pdb
+src/*.ilk
+
+# Runtime debug files
+esa_zh.log
+debug.flag
+
+# OS junk
+.DS_Store
+Thumbs.db
+desktop.ini
