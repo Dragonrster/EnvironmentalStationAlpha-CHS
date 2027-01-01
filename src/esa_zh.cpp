@@ -103,7 +103,7 @@ struct ChowVert {
     float x, y;
     uint32_t color; // 0xAARRGGBB
     float u, v;
-    float pad1, pad2;
+    float u2, v2;   // TEXCOORD1: (0..1) backbuffer UVs initialized once by Chowdren at 0x56A33 (used by heat/water shaders!)
 };
 
 typedef uint32_t (*t_create_tex)(const void* rgba, int fmt, int w, int h);
@@ -1027,7 +1027,10 @@ static void hk_active_draw(void* self) {
     // 1. Z-order occlusion: if an opaque panel/cover sprite (e.g. Map cursor frame 0x0555,
     //    Quit confirmation 0x0A10/0x10EC, dialogue backdrop, fade curtain) draws opaque pixels
     //    over earlier queued glyphs, remove those occluded glyphs so they never punch through!
-    if (!g_draw_queue.empty() && blend_a >= 200 && img->id < 6500) {
+    //    Skip shader-driven effect sprites (e.g. heat/water wave overlay 0x371) which distort
+    //    the backbuffer rather than covering UI with solid pixels.
+    int obj_shader = *(int*)((char*)self + 0x60);
+    if (!g_draw_queue.empty() && obj_shader == 0 && blend_a >= 200 && img->id < 6500) {
         const ImgGradient& meta = g_img_colors[img->id];
         float draw_w = (float)img->width * sx;
         float draw_h = (float)img->height * sy;
@@ -1075,13 +1078,16 @@ static void draw_screen_quad(float sx1, float sy1, float sx2, float sy2,
     float ny1 = -((sy1 - 0.5f) * (2.0f / (float)win_h) - 1.0f);
     float ny2 = -((sy2 - 0.5f) * (2.0f / (float)win_h) - 1.0f);
 
+    // Preserve Chowdren's static TEXCOORD1 (u2, v2) layout set once at 0x56A33:
+    // (0,0), (1,0), (1,1), (1,1), (0,1), (0,0). Backbuffer shaders (e.g. Volcano heat
+    // haze & underwater distortion) rely on these never being overwritten!
     ChowVert* v = (ChowVert*)VA(0x756920);
-    v[0] = { nx1, ny1, top_argb, u1, v1, 0, 0 };
-    v[1] = { nx2, ny1, top_argb, u2, v1, 0, 0 };
-    v[2] = { nx2, ny2, bot_argb, u2, v2, 0, 0 };
-    v[3] = v[2];
-    v[4] = { nx1, ny2, bot_argb, u1, v2, 0, 0 };
-    v[5] = v[0];
+    v[0] = { nx1, ny1, top_argb, u1, v1, 0.0f, 0.0f };
+    v[1] = { nx2, ny1, top_argb, u2, v1, 1.0f, 0.0f };
+    v[2] = { nx2, ny2, bot_argb, u2, v2, 1.0f, 1.0f };
+    v[3] = { nx2, ny2, bot_argb, u2, v2, 1.0f, 1.0f };
+    v[4] = { nx1, ny2, bot_argb, u1, v2, 0.0f, 1.0f };
+    v[5] = { nx1, ny1, top_argb, u1, v1, 0.0f, 0.0f };
 
     t_draw_quad_commit commit = (t_draw_quad_commit)VA(0x560B0);
     commit(tex_id);
